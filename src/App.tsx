@@ -1,3 +1,4 @@
+import { AccountDeletionPanel } from "./components/AccountDeletionPanel";
 import { PasswordAccessPage } from "./components/PasswordAccessPage";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -20,7 +21,6 @@ import {
   emptyPartnerLogoForm,
   fetchBenefits,
   fetchAccountDeletionRequests,
-  updateAccountDeletionRequest,
   AccountDeletionRequest,
   fetchAdminUsers,
   fetchAdminCities,
@@ -372,6 +372,7 @@ export function App() {
   const [userPage, setUserPage] = useState(1);
   const [usersLoadedAt, setUsersLoadedAt] = useState(0);
   const [accountDeletionRequests, setAccountDeletionRequests] = useState<AccountDeletionRequest[]>([]);
+  const [deletionLoadError, setDeletionLoadError] = useState("");
   const [isUploadingImage, setIsUploadingImage] = useState<"avatar" | "cover" | null>(null);
   const [partners, setPartners] = useState<PartnerLogoRecord[]>([]);
   const [partnerForm, setPartnerForm] = useState<PartnerLogoFormState>(emptyPartnerLogoForm);
@@ -402,7 +403,14 @@ export function App() {
 
   useEffect(() => {
     if (!session) return;
-    fetchAccountDeletionRequests(session.accessToken).then((response) => setAccountDeletionRequests(response.requests)).catch(() => setAccountDeletionRequests([]));
+    let cancelled = false;
+    setAccountDeletionRequests([]); setDeletionLoadError("");
+    fetchAccountDeletionRequests(session.accessToken).then(response => {
+      if (!cancelled) setAccountDeletionRequests(response.requests);
+    }).catch(() => {
+      if (!cancelled) setDeletionLoadError("Não foi possível carregar os pedidos de exclusão. Atualize a página para tentar novamente.");
+    });
+    return () => { cancelled = true; };
   }, [session]);
 
   useEffect(() => {
@@ -1556,16 +1564,9 @@ export function App() {
           </div>
         </header>
 
-        {accountDeletionRequests.filter((item) => item.status !== "completed").length > 0 ? (
-          <section className="panel result-panel" aria-label="Solicitacoes de exclusao de conta">
-            <div><p className="eyebrow">Privacidade</p><h2>Solicitacoes de exclusao</h2></div>
-            {accountDeletionRequests.filter((item) => item.status !== "completed").map((item) => (
-              <div key={item.id}><p><strong>{item.priority === "overdue" ? "VENCIDO" : item.priority === "warning" ? "ATENCAO: 10 dias" : "Novo pedido"}</strong> — {item.name} ({item.email}) · prazo {formatDateTime(item.dueAt)}</p>
-                <button className="secondary-action" onClick={() => { if (!window.confirm(`Confirme que a exclusão de dados de ${item.name} já foi executada. Esta ação encerra o pedido.`)) return; void updateAccountDeletionRequest(token, item.id, "completed").then(({ request }) => { setAccountDeletionRequests((current) => current.map((candidate) => candidate.id === request.id ? request : candidate)); navigator.clipboard?.writeText(`Olá, ${item.name}. Confirmamos a conclusão da solicitação de exclusão da sua conta Advogado 2.0. Sua conta foi removida e os dados associados foram excluídos ou anonimizados. Poderemos manter somente os dados estritamente necessários por obrigação legal, segurança, prevenção a fraude ou exercício regular de direitos, pelo prazo aplicável.`); }).catch(() => undefined); }} type="button">Concluir e copiar mensagem</button>
-              </div>
-            ))}
-          </section>
-        ) : null}
+        {deletionLoadError ? <p className="feedback error" role="alert">{deletionLoadError}</p> : null}
+        <AccountDeletionPanel token={token} requests={accountDeletionRequests}
+          onChange={(request) => setAccountDeletionRequests(current => current.map(item => item.id === request.id ? request : item))} />
 
         {activeView === "dashboard" ? <AdminDashboard token={token}
           onReview={() => { setLawyerStatusFilter("pending_review"); setActiveView("lawyers"); }}

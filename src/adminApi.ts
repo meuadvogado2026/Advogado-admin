@@ -136,7 +136,7 @@ export type AdminUserRecord = {
   lawyerStatus?: LawyerStatus | null;
 };
 
-export type AccountDeletionRequest = { id: string; profileId: string; name: string; email: string; role: "client" | "lawyer" | "admin"; status: "requested" | "in_review" | "completed"; requestedAt: string; dueAt: string; completedAt: string | null; priority: "normal" | "warning" | "overdue" };
+export type AccountDeletionRequest = { id: string; profileId: string | null; name: string; email: string; role: "client" | "lawyer" | "admin"; status: "requested" | "in_review" | "completed"; requestedAt: string; dueAt: string; completedAt: string | null; verifiedAt?: string | null; needsRetry?: boolean; needsMediaReview?: boolean; priority: "normal" | "warning" | "overdue" };
 
 export type LawyerFormState = {
   name: string;
@@ -681,9 +681,28 @@ export async function fetchAccountDeletionRequests(token: string): Promise<{ req
   return parseJson<{ requests: AccountDeletionRequest[] }>(response);
 }
 
-export async function updateAccountDeletionRequest(token: string, id: string, status: "in_review" | "completed") {
+export async function updateAccountDeletionRequest(token: string, id: string, status: "in_review") {
   const response = await fetch(`${API_BASE_URL}${apiContracts.adminAccountDeletionRequests}/${encodeURIComponent(id)}`, { method: "PATCH", headers: authHeaders(token), body: JSON.stringify({ status }) });
   return parseJson<{ request: AccountDeletionRequest }>(response);
+}
+
+export async function executeAccountDeletionRequest(token: string, id: string) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60_000);
+  try {
+    const response = await fetch(`${API_BASE_URL}${apiContracts.adminAccountDeletionRequests}/${encodeURIComponent(id)}/execute`, {
+      method: "POST", headers: authHeaders(token), signal: controller.signal,
+      body: JSON.stringify({ confirmation: "DELETE_ACCOUNT_AND_DATA" })
+    });
+    const result = await parseJson<{ request: AccountDeletionRequest }>(response);
+    if (result.request?.status !== "completed" || !result.request.verifiedAt || result.request.profileId !== null || result.request.email !== "") {
+      throw new Error("Exclusão sem verificação final.");
+    }
+    return result;
+  } catch (error) {
+    if (controller.signal.aborted) throw new AdminApiError("A execução pode continuar no servidor. Atualize a página para conferir o pedido antes de tentar novamente.", 408);
+    throw error;
+  } finally { clearTimeout(timer); }
 }
 
 export async function updateAdminUserBlocked(token: string, userId: string, blocked: boolean) {
