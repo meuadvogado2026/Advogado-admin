@@ -14,6 +14,7 @@ import {
   deleteAdminCity,
   deleteAdminState,
   deleteBenefit,
+  deletePartnerLogo,
   createPartnerLogo,
   createLawyer,
   emptyBenefitForm,
@@ -150,12 +151,14 @@ function Pagination({
   page,
   totalItems,
   totalPages,
+  disabled = false,
   onNext,
   onPrevious
 }: {
   page: number;
   totalItems: number;
   totalPages: number;
+  disabled?: boolean;
   onNext: () => void;
   onPrevious: () => void;
 }) {
@@ -166,10 +169,10 @@ function Pagination({
         Pagina {page} de {totalPages} - {totalItems} registros
       </span>
       <div>
-        <button className="secondary-action" disabled={page <= 1} onClick={onPrevious} type="button">
+        <button className="secondary-action" disabled={disabled || page <= 1} onClick={onPrevious} type="button">
           Anterior
         </button>
-        <button className="secondary-action" disabled={page >= totalPages} onClick={onNext} type="button">
+        <button className="secondary-action" disabled={disabled || page >= totalPages} onClick={onNext} type="button">
           Proxima
         </button>
       </div>
@@ -383,6 +386,7 @@ export function App() {
   const [isLoadingPartners, setIsLoadingPartners] = useState(false);
   const [partnersPagination, setPartnersPagination] = useState<PaginationMeta | null>(null);
   const [isSavingPartner, setIsSavingPartner] = useState(false);
+  const [deletingPartnerId, setDeletingPartnerId] = useState<string | null>(null);
   const [isUploadingPartnerLogo, setIsUploadingPartnerLogo] = useState(false);
   const [partnerPage, setPartnerPage] = useState(1);
   const [partnersLoadedAt, setPartnersLoadedAt] = useState(0);
@@ -808,7 +812,7 @@ export function App() {
   async function handleLoadPartnerLogos(force = false, page = partnerPage) {
     if (!token) {
       setPartnersFeedback({ kind: "error", message: "Entre como admin antes de listar parceiros." });
-      return;
+      return false;
     }
     const requestedPage = Math.max(1, page);
     if (
@@ -818,13 +822,16 @@ export function App() {
       partnersPagination?.page === requestedPage
     ) {
       setPartnersFeedback({ kind: "idle", message: "" });
-      return;
+      return true;
     }
 
     setIsLoadingPartners(true);
     setPartnersFeedback({ kind: "info", message: "Carregando pagina de parceiros..." });
     try {
-      const response = await fetchPartnerLogos(token, { page: requestedPage, pageSize: PARTNERS_PAGE_SIZE });
+      let response = await fetchPartnerLogos(token, { page: requestedPage, pageSize: PARTNERS_PAGE_SIZE });
+      if (response.pagination && requestedPage > response.pagination.totalPages) {
+        response = await fetchPartnerLogos(token, { page: response.pagination.totalPages, pageSize: PARTNERS_PAGE_SIZE });
+      }
       setPartners(response.partners);
       setPartnersPagination(response.pagination ?? null);
       setPartnerPage(response.pagination?.page ?? requestedPage);
@@ -833,9 +840,11 @@ export function App() {
         kind: response.partners.length ? "idle" : "info",
         message: response.partners.length ? "" : "Nenhum parceiro cadastrado ainda."
       });
+      return true;
     } catch (error) {
       const message = error instanceof AdminApiError ? error.message : "Falha ao listar parceiros.";
       setPartnersFeedback({ kind: "error", message });
+      return false;
     } finally {
       setIsLoadingPartners(false);
     }
@@ -1395,6 +1404,25 @@ export function App() {
       setBenefitsFeedback({ kind: "error", message });
     } finally {
       setIsSavingBenefit(false);
+    }
+  }
+
+  async function handlePartnerDelete(partner: PartnerLogoRecord) {
+    if (!token || deletingPartnerId || isLoadingPartners || isSavingPartner) return;
+    if (!window.confirm(`Excluir a logo de "${partner.name}"? Ela será removida do painel e do aplicativo.`)) return;
+
+    setDeletingPartnerId(partner.id);
+    try {
+      await deletePartnerLogo(token, partner.id);
+      setPartners((current) => current.filter((item) => item.id !== partner.id));
+      if (await handleLoadPartnerLogos(true, partnerPage)) {
+        setPartnersFeedback({ kind: "success", message: "Logo excluída." });
+      }
+    } catch (error) {
+      const message = error instanceof AdminApiError ? error.message : "Falha ao excluir a logo.";
+      setPartnersFeedback({ kind: "error", message });
+    } finally {
+      setDeletingPartnerId(null);
     }
   }
 
@@ -2322,7 +2350,7 @@ export function App() {
                   <p className="eyebrow">Parceiros</p>
                   <h2>Adicionar logo</h2>
                 </div>
-                <button className="secondary-action" disabled={isLoadingPartners} onClick={() => void handleLoadPartnerLogos(true, partnerPage)} type="button">
+                <button className="secondary-action" disabled={isLoadingPartners || Boolean(deletingPartnerId)} onClick={() => void handleLoadPartnerLogos(true, partnerPage)} type="button">
                   {isLoadingPartners ? "Atualizando" : "Atualizar"}
                 </button>
               </div>
@@ -2378,12 +2406,12 @@ export function App() {
               </div>
 
               <footer className="form-actions">
-                <button disabled={isSavingPartner || !partnerForm.name || !partnerForm.logoUrl} type="submit">
+                <button disabled={isSavingPartner || Boolean(deletingPartnerId) || !partnerForm.name || !partnerForm.logoUrl} type="submit">
                   {isSavingPartner ? "Salvando" : "Salvar parceiro"}
                 </button>
               </footer>
 
-              {partnersFeedback.message ? <p className={`feedback ${partnersFeedback.kind}`}>{partnersFeedback.message}</p> : null}
+              {partnersFeedback.message ? <p className={`feedback ${partnersFeedback.kind}`} role="status">{partnersFeedback.message}</p> : null}
             </form>
 
             <aside className="panel result-panel">
@@ -2405,6 +2433,15 @@ export function App() {
                           <strong>{partner.name}</strong>
                           <small>{partner.active ? "Ativo" : "Inativo"}</small>
                         </div>
+                        <button
+                          aria-label={`Excluir logo de ${partner.name}`}
+                          className="danger-action"
+                          disabled={Boolean(deletingPartnerId) || isSavingPartner}
+                          onClick={() => void handlePartnerDelete(partner)}
+                          type="button"
+                        >
+                          {deletingPartnerId === partner.id ? "Excluindo" : "Excluir"}
+                        </button>
                       </article>
                     ))
                   : null}
@@ -2413,6 +2450,7 @@ export function App() {
                 page={partnersPageInfo.page}
                 totalItems={partnersPageInfo.totalItems}
                 totalPages={partnersPageInfo.totalPages}
+                disabled={Boolean(deletingPartnerId) || isLoadingPartners}
                 onNext={() => {
                   const nextPage = Math.min(partnersPageInfo.page + 1, partnersPageInfo.totalPages);
                   setPartnerPage(nextPage);
