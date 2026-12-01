@@ -730,6 +730,14 @@ export async function createPartnerLogo(token: string, form: PartnerLogoFormStat
   return parseJson<{ partner: PartnerLogoRecord; persistence: string }>(response);
 }
 
+export async function deletePartnerLogo(token: string, id: string) {
+  const response = await fetch(`${API_BASE_URL}${apiContracts.adminPartnerLogos}/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: authHeaders(token)
+  });
+  if (!response.ok) await parseJson(response);
+}
+
 export async function uploadPartnerLogo(
   token: string,
   input: { fileName: string; mimeType: string; base64Data: string }

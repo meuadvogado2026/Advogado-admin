@@ -1094,7 +1094,7 @@ textarea {
   align-items: center;
   display: grid;
   gap: 14px;
-  grid-template-columns: 96px minmax(0, 1fr);
+  grid-template-columns: minmax(58px, 96px) minmax(0, 1fr) auto;
   min-height: 86px;
   padding: 14px;
 }
@@ -1116,10 +1116,16 @@ textarea {
   object-fit: contain;
 }
 
-.partner-item div:last-child {
+.partner-item > div:nth-child(2) {
   display: grid;
   gap: 4px;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.partner-item .danger-action {
+  min-height: 36px;
+  padding-inline: 9px;
 }
 
 .benefit-item {
