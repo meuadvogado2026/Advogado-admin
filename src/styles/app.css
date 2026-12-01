@@ -667,53 +667,9 @@ textarea {
   min-width: 160px;
 }
 
-.office-map-canvas .leaflet-control-attribution {
-  background: rgba(11, 22, 40, 0.82);
+.office-map-fallback {
   color: var(--muted);
-  font-size: 10px;
-}
-
-.office-map-canvas .leaflet-control-attribution a {
-  color: var(--gold);
-}
-
-.office-map-canvas .leaflet-control-zoom a {
-  background: #0c1729;
-  border-color: rgba(244, 210, 100, 0.18);
-  color: var(--text);
-}
-
-.office-map-canvas .leaflet-control-zoom a:hover {
-  background: var(--gold);
-  color: var(--gold-ink);
-}
-
-.office-pin-icon {
-  background: transparent;
-  border: 0;
-}
-
-.office-pin-icon span {
-  background: var(--gold);
-  border: 3px solid #0b1628;
-  border-radius: 999px 999px 999px 0;
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36);
-  display: block;
-  height: 24px;
-  position: relative;
-  transform: rotate(-45deg);
-  width: 24px;
-}
-
-.office-pin-icon span::after {
-  background: #0b1628;
-  border-radius: 999px;
-  content: "";
-  height: 8px;
-  left: 5px;
-  position: absolute;
-  top: 5px;
-  width: 8px;
+  line-height: 1.45;
 }
 
 .form-actions {
