@@ -733,7 +733,7 @@ export async function createPartnerLogo(token: string, form: PartnerLogoFormStat
 export async function deletePartnerLogo(token: string, id: string) {
   const response = await fetch(`${API_BASE_URL}${apiContracts.adminPartnerLogos}/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    headers: authHeaders(token)
+    headers: authOnlyHeaders(token)
   });
   if (!response.ok) await parseJson(response);
 }
