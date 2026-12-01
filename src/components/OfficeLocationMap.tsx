@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import { AttributionControl, Map, Marker, NavigationControl, setWorkerUrl, type MapMouseEvent } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import type { Coordinates } from "../adminApi";
 
 type MapPoint = {
@@ -16,12 +17,8 @@ type OfficeLocationMapProps = {
   onManualLocationChange: (lat: string, lng: string) => void;
 };
 
-const markerIcon = L.divIcon({
-  className: "office-pin-icon",
-  html: "<span></span>",
-  iconAnchor: [15, 35],
-  iconSize: [30, 38]
-});
+const mapStyle = "https://tiles.openfreemap.org/styles/liberty";
+setWorkerUrl(workerUrl);
 
 function parsePoint(latText: string, lngText: string): MapPoint | null {
   const normalizedLat = latText.trim().replace(",", ".");
@@ -38,8 +35,8 @@ function formatCoordinate(value: number) {
   return value.toFixed(6);
 }
 
-function toLatLng(point: MapPoint): L.LatLngExpression {
-  return [point.lat, point.lng];
+function toLngLat(point: MapPoint): [number, number] {
+  return [point.lng, point.lat];
 }
 
 function pointKey(point: MapPoint | null) {
@@ -54,14 +51,15 @@ export function OfficeLocationMap({
   onManualLocationChange
 }: OfficeLocationMapProps) {
   const mapNodeRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const markerRef = useRef<L.Marker | null>(null);
-  const latestPointRef = useRef<MapPoint | null>(null);
+  const mapRef = useRef<Map | null>(null);
+  const markerRef = useRef<Marker | null>(null);
 
   const manualPoint = useMemo(() => parsePoint(manualLat, manualLng), [manualLat, manualLng]);
   const backendPoint = coordinates ? { lat: coordinates.lat, lng: coordinates.lng } : null;
   const activePoint = manualPoint ?? backendPoint;
   const [draftPoint, setDraftPoint] = useState<MapPoint | null>(activePoint);
+  const [mapUnavailable, setMapUnavailable] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
   const activePointKey = pointKey(activePoint);
   const hasPoint = Boolean(activePoint);
 
@@ -70,67 +68,76 @@ export function OfficeLocationMap({
       lat: Number(formatCoordinate(point.lat)),
       lng: Number(formatCoordinate(point.lng))
     };
-    latestPointRef.current = roundedPoint;
     setDraftPoint(roundedPoint);
-    markerRef.current?.setLatLng(toLatLng(roundedPoint));
-    mapRef.current?.panTo(toLatLng(roundedPoint));
+    markerRef.current?.setLngLat(toLngLat(roundedPoint));
+    mapRef.current?.panTo(toLngLat(roundedPoint));
     onManualLocationChange(formatCoordinate(roundedPoint.lat), formatCoordinate(roundedPoint.lng));
   }
 
   useEffect(() => {
-    latestPointRef.current = activePoint;
     setDraftPoint(activePoint);
 
     if (!activePoint || !mapRef.current || !markerRef.current) return;
 
-    markerRef.current.setLatLng(toLatLng(activePoint));
-    mapRef.current.setView(toLatLng(activePoint), manualPoint ? 18 : Math.max(mapRef.current.getZoom(), 16));
-    window.setTimeout(() => mapRef.current?.invalidateSize(), 0);
+    markerRef.current.setLngLat(toLngLat(activePoint));
+    mapRef.current.jumpTo({ center: toLngLat(activePoint), zoom: manualPoint ? 18 : Math.max(mapRef.current.getZoom(), 16) });
+    mapRef.current.resize();
   }, [activePointKey, manualPoint]);
 
   useEffect(() => {
     if (!mapNodeRef.current || !activePoint || mapRef.current) return;
 
-    const map = L.map(mapNodeRef.current, {
-      attributionControl: true,
-      scrollWheelZoom: false,
-      zoomControl: true
-    }).setView(toLatLng(activePoint), manualPoint ? 18 : 16);
+    setMapUnavailable(false);
+    setMapReady(false);
+    let map: Map;
+    try {
+      map = new Map({
+        container: mapNodeRef.current,
+        style: mapStyle,
+        center: toLngLat(activePoint),
+        zoom: manualPoint ? 18 : 16,
+        maxZoom: 19,
+        attributionControl: false,
+        scrollZoom: false,
+        dragRotate: false,
+        pitchWithRotate: false
+      });
+    } catch {
+      setMapUnavailable(true);
+      return;
+    }
 
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap",
-      maxZoom: 19
-    }).addTo(map);
-
-    const marker = L.marker(toLatLng(activePoint), {
-      draggable: true,
-      icon: markerIcon,
-      keyboard: true,
-      title: "Localizacao confirmada"
-    }).addTo(map);
+    map.addControl(new NavigationControl({ showCompass: false }), "top-left");
+    map.addControl(new AttributionControl({ compact: true }), "bottom-right");
+    map.on("error", () => setMapUnavailable(true));
+    map.on("idle", () => {
+      if (map.areTilesLoaded()) {
+        setMapReady(true);
+        setMapUnavailable(false);
+      }
+    });
+    const marker = new Marker({ color: "#f4d264", draggable: true, anchor: "bottom" })
+      .setLngLat(toLngLat(activePoint))
+      .addTo(map);
+    marker.getElement().setAttribute("aria-label", "Pino da localização do escritório");
 
     marker.on("dragend", () => {
-      const next = marker.getLatLng();
+      const next = marker.getLngLat();
       commitPoint({ lat: next.lat, lng: next.lng });
     });
 
-    const handleMapClick = (event: MouseEvent) => {
-      const target = event.target instanceof HTMLElement ? event.target : null;
-      if (target?.closest(".leaflet-control")) return;
-      const next = map.mouseEventToLatLng(event);
-      commitPoint({ lat: next.lat, lng: next.lng });
+    const handleMapClick = ({ lngLat }: MapMouseEvent) => {
+      if (!map.isStyleLoaded() || !map.areTilesLoaded()) return;
+      commitPoint({ lat: lngLat.lat, lng: lngLat.lng });
     };
-
-    map.getContainer().addEventListener("click", handleMapClick);
+    map.on("click", handleMapClick);
 
     mapRef.current = map;
     markerRef.current = marker;
-    latestPointRef.current = activePoint;
     setDraftPoint(activePoint);
-    window.setTimeout(() => map.invalidateSize(), 0);
 
     return () => {
-      map.getContainer().removeEventListener("click", handleMapClick);
+      marker.remove();
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
@@ -138,7 +145,7 @@ export function OfficeLocationMap({
   }, [hasPoint]);
 
   const statusLabel =
-    coordinates?.confidence === "high" && (coordinates.precision === "street" || coordinates.precision === "manual")
+    manualPoint || (coordinates?.confidence === "high" && (coordinates.precision === "street" || coordinates.precision === "manual"))
       ? "Validada"
       : coordinates
         ? "Aproximada"
@@ -160,14 +167,29 @@ export function OfficeLocationMap({
         <div className="office-map-empty">Consulte o CEP para carregar o mapa.</div>
       )}
 
+      {mapUnavailable && activePoint ? (
+        <p className="office-map-fallback" role="status">
+          O mapa não carregou. Você pode{" "}
+          <a href={`https://www.openstreetmap.org/?mlat=${activePoint.lat}&mlon=${activePoint.lng}#map=18/${activePoint.lat}/${activePoint.lng}`} target="_blank" rel="noreferrer">
+            abrir o ponto no OpenStreetMap
+          </a>{" "}ou informar latitude e longitude manualmente.
+        </p>
+      ) : null}
       <div className="office-map-actions">
-        <small>{addressLabel || "Endereco operacional do advogado"}</small>
+        <small>
+          {addressLabel || "Endereço operacional do advogado"}
+          {coordinates && !manualPoint ? (
+            <>
+              <br />
+              Ponto sugerido pelo CEP {formatCoordinate(coordinates.lat)}, {formatCoordinate(coordinates.lng)}
+            </>
+          ) : null}
+        </small>
         <button
           className="secondary-action"
-          disabled={!draftPoint}
+          disabled={!draftPoint || !mapReady || mapUnavailable}
           onClick={() => {
-            const point = draftPoint ?? latestPointRef.current;
-            if (point) commitPoint(point);
+            if (draftPoint) commitPoint(draftPoint);
           }}
           type="button"
         >

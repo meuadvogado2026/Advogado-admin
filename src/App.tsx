@@ -1,6 +1,6 @@
 import { AccountDeletionPanel } from "./components/AccountDeletionPanel";
 import { PasswordAccessPage } from "./components/PasswordAccessPage";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   AdminApiError,
   AdminPrayerRequest,
@@ -60,11 +60,14 @@ import {
   loginAdmin,
   storeSession
 } from "./authApi";
-import { OfficeLocationMap } from "./components/OfficeLocationMap";
 import { AdminDashboard } from "./components/AdminDashboard";
 import { filterCatalogCities, normalizeCityName } from "./geographyCatalog";
 import "./styles/app.css";
 import logo from "./assets/logo-blue.png";
+
+const OfficeLocationMap = lazy(() => import("./components/OfficeLocationMap").then(module => ({
+  default: module.OfficeLocationMap
+})));
 
 type Feedback = { kind: "idle" | "success" | "error" | "info"; message: string };
 type AdminView = "dashboard" | "lawyers" | "newLawyer" | "locations" | "prayers" | "users" | "partners" | "benefits" | "operation";
@@ -1157,8 +1160,8 @@ export function App() {
       setCoordinates(result.coordinates);
       setForm((current) => ({
         ...current,
-        officeManualLat: result.coordinates ? result.coordinates.lat.toFixed(6) : "",
-        officeManualLng: result.coordinates ? result.coordinates.lng.toFixed(6) : ""
+        officeManualLat: "",
+        officeManualLng: ""
       }));
       setFeedback({
         kind: result.coordinates ? "success" : "info",
@@ -2148,13 +2151,15 @@ export function App() {
             </div>
 
             <div className="manual-location-panel">
-              <OfficeLocationMap
-                addressLabel={address ? formatAddress(address) : [selectedLawyer?.officeCity, selectedLawyer?.officeState].filter(Boolean).join("/")}
-                coordinates={coordinates}
-                manualLat={form.officeManualLat}
-                manualLng={form.officeManualLng}
-                onManualLocationChange={updateManualLocation}
-              />
+              <Suspense fallback={<div className="office-map-empty" role="status">Carregando mapa do endereço…</div>}>
+                <OfficeLocationMap
+                  addressLabel={address ? formatAddress(address) : [selectedLawyer?.officeCity, selectedLawyer?.officeState].filter(Boolean).join("/")}
+                  coordinates={coordinates}
+                  manualLat={form.officeManualLat}
+                  manualLng={form.officeManualLng}
+                  onManualLocationChange={updateManualLocation}
+                />
+              </Suspense>
 
               <div className="address-row manual-coordinates-row">
                 <label className="field">
