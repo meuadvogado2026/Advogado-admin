@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AttributionControl, Map, Marker, NavigationControl, type MapMouseEvent } from "maplibre-gl";
+import { AttributionControl, Map, Marker, NavigationControl, setWorkerUrl, type MapMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import type { Coordinates } from "../adminApi";
 
 type MapPoint = {
@@ -17,6 +18,7 @@ type OfficeLocationMapProps = {
 };
 
 const mapStyle = "https://tiles.openfreemap.org/styles/liberty";
+setWorkerUrl(workerUrl);
 
 function parsePoint(latText: string, lngText: string): MapPoint | null {
   const normalizedLat = latText.trim().replace(",", ".");
